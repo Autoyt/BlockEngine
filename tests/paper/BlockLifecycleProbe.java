@@ -6,6 +6,7 @@ import dev.auto.blockengine.api.blocks.BlockContext;
 import dev.auto.blockengine.api.blocks.BlockCreateContext;
 import dev.auto.blockengine.api.blocks.BlockData;
 import dev.auto.blockengine.api.blocks.BlockDefinition;
+import dev.auto.blockengine.api.blocks.BlockRecipes;
 import dev.auto.blockengine.api.event.BlockEngineBlockBreakEvent;
 import dev.auto.blockengine.api.event.BlockEngineBlockBrokenEvent;
 import dev.auto.blockengine.api.event.BlockEngineBlockPlaceEvent;
@@ -41,6 +42,7 @@ import net.minecraft.world.phys.Vec3;
 import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
 import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
@@ -61,9 +63,11 @@ import org.bukkit.event.inventory.InventoryAction;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
+import org.bukkit.inventory.ShapedRecipe;
 import org.bukkit.inventory.meta.Damageable;
 import org.bukkit.inventory.meta.EnchantmentStorageMeta;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -93,7 +97,7 @@ public final class BlockLifecycleProbe extends JavaPlugin implements Listener {
                 () -> testOrientation(BlockDefinition.Placement.HORIZONTAL_FACING, BlockOrientation.NORTH, BlockFace.UP, 14),
                 () -> testOrientation(BlockDefinition.Placement.AXIS, BlockOrientation.AXIS_X, BlockFace.EAST, 16),
                 () -> testOrientation(BlockDefinition.Placement.DIRECTIONAL, BlockOrientation.UP, BlockFace.UP, 18),
-                this::testDispenser, this::testInventoryClick, this::testCreativeWand);
+                this::testDispenser, this::testInventoryClick, this::testCreativeWand, this::testBlockRecipe);
 
         new BukkitRunnable() {
             int next;
@@ -408,6 +412,73 @@ public final class BlockLifecycleProbe extends JavaPlugin implements Listener {
         ItemStack wand = inventory.getItem(0);
         check(wand != null && wand.getAmount() == 1 && wand.isSimilar(ItemManager.createWand()) && ItemManager.wand(wand),
                 "taking the creative book puts the working wand in the hotbar");
+    }
+
+    private void testBlockRecipe() {
+        NamespacedKey key = new NamespacedKey(this, "probe_block");
+        NamespacedKey replacedKey = new NamespacedKey(this, "probe_block_alternate");
+
+        var definition = BlockRegistry.registerBlock(new BlockAdapter() {
+            @Override
+            public String name() {
+                return "probe_block";
+            }
+
+            @Override
+            public void define(BlockDefinition.Builder builder) {
+                builder.state("default", state -> state.textures(textures -> textures.all("test")));
+            }
+
+            @Override
+            public BlockData createDefaultData(BlockCreateContext context) {
+                return context.createData();
+            }
+
+            @Override
+            public void setRecipes(BlockRecipes recipes) {
+                recipes.shaped(key, recipe -> {
+                    recipe.shape("AB");
+                    recipe.setIngredient('A', Material.HONEYCOMB);
+                    recipe.setIngredient('B', Material.POISONOUS_POTATO);
+                });
+
+                recipes.shaped(replacedKey, recipe -> {
+                    recipe.shape("A");
+                    recipe.setIngredient('A', Material.ECHO_SHARD);
+                });
+            }
+        }, "blockengine_test", this);
+
+        ItemStack expected = ItemManager.create(definition);
+        var registered = Bukkit.getRecipe(key);
+        check(registered != null && expected.equals(registered.getResult()),
+                "block recipe publishes the canonical default block item without AutoLib");
+
+        ItemStack[] matrix = new ItemStack[9];
+        matrix[0] = new ItemStack(Material.HONEYCOMB);
+        matrix[1] = new ItemStack(Material.POISONOUS_POTATO);
+        check(expected.equals(Bukkit.craftItem(matrix, world)),
+                "ordinary material ingredients craft the registered block on Paper");
+
+        // Replace just the ingredient, keeping the original key, shape and result.
+        ShapedRecipe replacement = new ShapedRecipe(replacedKey, expected);
+        replacement.shape("A");
+        replacement.setIngredient('A', Material.DRAGON_BREATH);
+        check(Bukkit.removeRecipe(replacedKey) && Bukkit.addRecipe(replacement),
+                "another contributor can replace the alternate block recipe");
+
+        var joining = player.getBukkitEntity();
+        check(!joining.hasDiscoveredRecipe(key), "new player starts without the probe recipe");
+        new PlayerJoinEvent(joining, Component.empty()).callEvent();
+        check(joining.hasDiscoveredRecipe(key), "join discovers the block recipe in the player's recipe book");
+        check(!joining.hasDiscoveredRecipe(replacedKey), "join skips the other contributor's replacement recipe");
+
+        BlockRegistry.removeAll(this);
+        check(Bukkit.getRecipe(key) == null, "removing the contributor removes its block recipe");
+        ItemStack replacementIngredient = new ItemStack(Material.DRAGON_BREATH);
+        check(Bukkit.getRecipe(replacedKey) instanceof ShapedRecipe surviving
+                        && surviving.getChoiceMap().values().stream().anyMatch(choice -> choice.test(replacementIngredient)),
+                "removing the contributor preserves the replacement recipe and its ingredient");
     }
 
     private Block target(int x) {

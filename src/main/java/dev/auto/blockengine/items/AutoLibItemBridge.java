@@ -43,6 +43,11 @@ final class AutoLibItemBridge implements SharedCustomItems {
     }
 
     @Override
+    public ItemStack decode(String snapshot) {
+        return CustomItems.decode(snapshot);
+    }
+
+    @Override
     public void remove(String id) {
         if (registrations.remove(id)) {
             CustomItems.unregister(owner, id);

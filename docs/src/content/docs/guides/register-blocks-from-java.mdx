@@ -20,7 +20,9 @@ import dev.auto.blockengine.api.blocks.BlockAdapter;
 import dev.auto.blockengine.api.blocks.BlockCreateContext;
 import dev.auto.blockengine.api.blocks.BlockData;
 import dev.auto.blockengine.api.blocks.BlockDefinition;
+import dev.auto.blockengine.api.blocks.BlockRecipes;
 import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import java.util.List;
@@ -64,9 +66,22 @@ public final class ExampleBlocks extends JavaPlugin implements CustomBlockSystem
         public BlockData createDefaultData(BlockCreateContext context) {
             return context.createData();
         }
+
+        @Override
+        public void setRecipes(BlockRecipes recipes) {
+            recipes.shaped(new NamespacedKey("example", "ruby_block"), recipe -> {
+                recipe.shape(" R ", "RQR", " R ");
+                recipe.setIngredient('R', Material.REDSTONE);
+                recipe.setIngredient('Q', Material.QUARTZ_BLOCK);
+            });
+        }
     }
 }
 ```
+
+BlockEngine supplies one default-state block item as the recipe result. It registers recipes when the adapter loads, discovers them for players, and removes them when the contributing plugin disables.
+
+For a custom ingredient, pass an AutoLib item snapshot to `recipes.exactEncoded(...)` inside the callback. For example, `recipe.setIngredient('R', recipes.exactEncoded(CustomItems.encode(ruby)))` matches the components and persistent data of the `ruby` item stack. Supply additional snapshots to accept specific older versions of the item. This helper requires AutoLib.
 
 ## Resource assets
 

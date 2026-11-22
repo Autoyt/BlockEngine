@@ -58,6 +58,13 @@ public final class ItemManager {
         return shared != null;
     }
 
+    public static @NotNull ItemStack decodeSnapshot(@NotNull String snapshot) {
+        if (shared == null) {
+            throw new IllegalStateException("Encoded recipe ingredients require AutoLib's item API.");
+        }
+        return shared.decode(snapshot);
+    }
+
     public static void clearRegistrations() {
         if (shared != null) {
             shared.clear();

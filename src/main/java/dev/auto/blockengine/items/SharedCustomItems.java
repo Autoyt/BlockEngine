@@ -10,6 +10,8 @@ import java.util.function.Supplier;
 interface SharedCustomItems extends AutoCloseable {
     ItemStack create(String id, Supplier<ItemStack> template, Consumer<ItemMeta> identity);
 
+    ItemStack decode(String snapshot);
+
     void remove(String id);
 
     void clear();

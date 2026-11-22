@@ -51,6 +51,16 @@ public interface BlockAdapter {
     }
 
     /**
+     * Declares crafting recipes for this block after its default item has been registered.
+     * BlockEngine invokes the hook on the server thread on each block registry build.
+     * The registrar is valid only for the duration of the call.
+     *
+     * @param recipes registrar scoped to this block
+     */
+    default void setRecipes(@NotNull BlockRecipes recipes) {
+    }
+
+    /**
      * Creates the first mutable data object for a newly placed block.
      *
      * <p>Use this hook to seed stateful values such as owner ids, inventory ids,

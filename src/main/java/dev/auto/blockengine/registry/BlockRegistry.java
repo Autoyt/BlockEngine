@@ -5,6 +5,7 @@ import dev.auto.blockengine.api.blocks.BlockAdapter;
 import dev.auto.blockengine.items.ItemManager;
 import dev.auto.blockengine.types.BlockDefinition;
 import dev.auto.blockengine.types.BlockName;
+import org.bukkit.entity.Player;
 import org.bukkit.plugin.Plugin;
 import org.jetbrains.annotations.NotNull;
 
@@ -25,6 +26,10 @@ public class BlockRegistry {
     private static final Map<BlockName, Plugin> owners = new HashMap<>();
 
     public static void clear() {
+        for (BlockName block : blocks.keySet()) {
+            BlockRecipeRegistry.remove(block);
+        }
+
         ItemManager.clearRegistrations();
         blocks.clear();
         blocksById.clear();
@@ -38,6 +43,7 @@ public class BlockRegistry {
                 continue;
             }
 
+            BlockRecipeRegistry.remove(block.name());
             ItemManager.unregister(block);
             blocks.remove(block.name());
             blocksById.remove(block.id());
@@ -48,6 +54,10 @@ public class BlockRegistry {
 
     public static boolean hasBlocks(@NotNull Plugin owner) {
         return owners.values().stream().anyMatch(registeredOwner -> registeredOwner == owner);
+    }
+
+    public static void discoverRecipes(@NotNull Player player) {
+        BlockRecipeRegistry.discover(player);
     }
 
     public static BlockDefinition getBlock(String namespace, String name) {
@@ -114,6 +124,13 @@ public class BlockRegistry {
         } catch (RuntimeException exception) {
             Main.getInstance().getLogger().log(Level.WARNING,
                     "Block registration callback failed for " + definition.id(), exception);
+        }
+
+        try {
+            BlockRecipeRegistry.register(definition);
+        } catch (RuntimeException exception) {
+            Main.getInstance().getLogger().log(Level.WARNING,
+                    "Failed to register recipes for block " + definition.id(), exception);
         }
 
         return definition;
