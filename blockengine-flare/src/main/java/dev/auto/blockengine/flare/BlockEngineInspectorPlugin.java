@@ -7,10 +7,8 @@ import dev.auto.flare.api.AddonDescriptor;
 import dev.auto.flare.api.FlareAddonProvider;
 import dev.auto.flare.api.FlareAddonRegistrar;
 import dev.auto.flare.api.FlareApi;
+import dev.auto.flare.api.event.FlareAddonReadinessChangedEvent;
 import dev.auto.flare.api.event.FlareAddonsChangedEvent;
-import dev.auto.flare.api.event.FlarePackStatusEvent;
-import dev.auto.flare.api.schema.Layout;
-import dev.auto.flare.api.widget.WidgetId;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
 import io.papermc.paper.dialog.Dialog;
 import io.papermc.paper.registry.data.dialog.DialogBase;
@@ -22,11 +20,9 @@ import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.format.TextColor;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
-import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerResourcePackStatusEvent;
-import org.bukkit.event.server.ServerLoadEvent;
 import org.bukkit.plugin.ServicePriority;
 import org.bukkit.plugin.java.JavaPlugin;
 
@@ -98,33 +94,10 @@ public final class BlockEngineInspectorPlugin extends JavaPlugin implements List
                 true, PERMISSION, PERMISSION));
         state = new InspectorState(registration);
         registration.registerWidget(new InspectorWidget());
-    }
-
-    @EventHandler(priority = EventPriority.MONITOR)
-    public void ready(ServerLoadEvent event) {
-        if (started || state == null) return;
-
-        Layout layout;
-        try {
-            layout = flare.layout();
-        } catch (IllegalStateException failure) {
-            getLogger().warning("The inspector cannot start without a frozen Flare catalog: " + failure.getMessage());
-            return;
-        }
-
-        String placement = new WidgetId(ADDON, InspectorWidget.ID).placementSchema();
-        if (!hasSchema(layout, InspectorState.SCHEMA) || !hasSchema(layout, placement)) {
-            getLogger().warning("The inspector target or widget schema is missing from Flare's startup catalog.");
-            return;
-        }
-
-        started = true;
-        getServer().getScheduler().runTaskTimer(this, this::tick, 1, interval);
-    }
-
-    private boolean hasSchema(Layout layout, String localName) {
-        String key = ADDON + ":" + localName;
-        return layout.schemas().stream().anyMatch(schema -> schema.owner().equals(getName()) && schema.key().equals(key));
+        registration.onReady(() -> {
+            started = true;
+            getServer().getScheduler().runTaskTimer(this, this::tick, 1, interval);
+        });
     }
 
     private void tick() {
@@ -159,25 +132,18 @@ public final class BlockEngineInspectorPlugin extends JavaPlugin implements List
         if (!started) return;
 
         Player player = event.getPlayer();
-        if (!event.enabledAddons().contains(ADDON) || !player.hasPermission(PERMISSION)) {
+        if (!event.enabledAddons().contains(ADDON) || event.reason() == FlareAddonsChangedEvent.Reason.RESEND) {
             remove(player);
-            return;
         }
-
-        if (event.reason() == FlareAddonsChangedEvent.Reason.RESEND) remove(player);
-        if (flare.isPackLoaded(player)) offerOrActivate(player);
     }
 
     @EventHandler
-    public void transport(FlarePackStatusEvent event) {
-        if (!started) return;
+    public void readinessChanged(FlareAddonReadinessChangedEvent event) {
+        if (!started || !ADDON.equals(event.addonId())) return;
 
         Player player = event.getPlayer();
-        if (!event.isLoaded() || !enabled(player)) {
-            player.postEffects().remove(HUD);
-            return;
-        }
-        offerOrActivate(player);
+        if (flare.isAddonReady(player, ADDON)) offerOrActivate(player);
+        else player.postEffects().remove(HUD);
     }
 
     private void offerOrActivate(Player player) {
@@ -208,7 +174,7 @@ public final class BlockEngineInspectorPlugin extends JavaPlugin implements List
 
     private void activate(Player player) {
         InspectorSession session = sessions.get(player.getUniqueId());
-        boolean show = session != null && session.ready(enabled(player), flare.isPackLoaded(player)) && holdingWand(player);
+        boolean show = session != null && session.ready(flare.isAddonReady(player, ADDON)) && holdingWand(player);
         if (show) {
             if (!player.postEffects().values().contains(HUD)) player.postEffects().add(HUD);
         } else {
@@ -243,8 +209,8 @@ public final class BlockEngineInspectorPlugin extends JavaPlugin implements List
         var target = inspect(player);
         var session = sessions.get(player.getUniqueId());
         Component body = row("Enabled / wand held", enabled(player) + " / " + holdingWand(player))
-                .append(row("Packs loaded (Flare / inspector)",
-                        flare.isPackLoaded(player) + " / " + (session != null && session.ready(true, true))))
+                .append(row("Flare add-on ready", flare.isAddonReady(player, ADDON)))
+                .append(row("Inspector pack loaded", session != null && session.isLoaded()))
                 .append(row("Pack offer", session == null ? "none" : session.offerId()))
                 .append(row("Pack URL", packUrl))
                 .append(row("Poll / range", interval + " ticks / " + range + " blocks"))

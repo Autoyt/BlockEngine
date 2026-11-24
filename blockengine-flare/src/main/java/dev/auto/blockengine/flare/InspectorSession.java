@@ -27,8 +27,10 @@ final class InspectorSession {
         return true;
     }
 
-    boolean ready(boolean enabled, boolean transportLoaded) {
-        return enabled && transportLoaded && loaded;
+    boolean isLoaded() { return loaded; }
+
+    boolean ready(boolean addonReady) {
+        return addonReady && loaded;
     }
 
     UUID clear() {

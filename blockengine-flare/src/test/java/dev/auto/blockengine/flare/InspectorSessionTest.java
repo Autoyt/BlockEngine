@@ -8,17 +8,16 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class InspectorSessionTest {
     @Test
-    void onlyLatestOfferCanActivateAndAllThreeGatesAreRequired() {
+    void onlyTheLatestLoadedOfferCanActivateWhileTheAddonIsReady() {
         InspectorSession session = new InspectorSession();
         UUID first = session.offer();
         UUID second = session.offer();
 
         assertFalse(session.loaded(first));
-        assertFalse(session.ready(true, true));
+        assertFalse(session.ready(true));
         assertTrue(session.loaded(second));
-        assertFalse(session.ready(false, true));
-        assertFalse(session.ready(true, false));
-        assertTrue(session.ready(true, true));
+        assertFalse(session.ready(false));
+        assertTrue(session.ready(true));
     }
 
     @Test
@@ -28,7 +27,7 @@ class InspectorSessionTest {
         assertFalse(session.failed(UUID.randomUUID()));
         assertEquals(first, session.clear());
         assertFalse(session.loaded(first));
-        assertFalse(session.ready(true, true));
+        assertFalse(session.ready(true));
     }
 
     @Test
@@ -37,6 +36,6 @@ class InspectorSessionTest {
         UUID id = session.offer();
         assertTrue(session.loaded(id));
         assertTrue(session.failed(id));
-        assertFalse(session.ready(true, true));
+        assertFalse(session.ready(true));
     }
 }

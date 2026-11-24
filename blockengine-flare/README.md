@@ -44,7 +44,7 @@ Flare discovers the inspector's `FlareAddonProvider` at startup. The `blockengin
 
 The consumer shader imports the generated target and widget schemas and uses Flare's bounds helpers to position and scale the panel. Flare saves each player's placement. The inspector captures and validates the bus and restores the carrier using public Flare post passes.
 
-The visual pack is hosted by this plugin with an immutable hash URL. Each player offer gets a new UUID, so a stale success event cannot activate a replacement. The HUD requires the add-on and permission, Flare's loaded profile, and the current inspector pack to be loaded. Removing the add-on removes only its visual effect and pack. It is also removed from the effect list when the wand is not held.
+The visual pack is hosted by this plugin with an immutable hash URL. Each player offer gets a new UUID, so a stale success event cannot activate a replacement. The HUD appears when Flare reports the inspector add-on ready, the current inspector pack has loaded, and the player holds the wand. Losing Flare readiness hides the effect. Removing the add-on also removes its visual pack.
 
 Other integrations can use the new `BlockEngine.inspection()` service on the server thread. `inspect(Block)` returns an immutable `BlockInspection`; `isWand(ItemStack)` recognizes the real structure tool. Inspection rejects unloaded chunks and avoids adapter callbacks or mutable payload exposure.
 
