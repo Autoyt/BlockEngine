@@ -130,8 +130,7 @@ void main() {
     fragColor = texture(SceneSampler, texCoord);
     if (!flareReady() || !getVisible()) return;
 
-    vec2 pixel = vec2(gl_FragCoord.x, OutSize.y - gl_FragCoord.y);
-    vec2 point = flareWidgetCanvasPoint(pixel, OutSize);
+    vec2 point = flareWidgetFragmentPoint(gl_FragCoord.xy, OutSize);
     vec2 topLeft = flareWidgetPoint(blockengine_inspector_widget_inspector_getTopLeft());
     vec2 bottomRight = flareWidgetPoint(blockengine_inspector_widget_inspector_getBottomRight());
     if (!flareWidgetContains(point, topLeft, bottomRight)) return;
