@@ -20,7 +20,9 @@ import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.format.TextColor;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerResourcePackStatusEvent;
 import org.bukkit.plugin.ServicePriority;
@@ -82,6 +84,7 @@ public final class BlockEngineInspectorPlugin extends JavaPlugin implements List
         }
 
         getServer().getPluginManager().registerEvents(this, this);
+        getServer().getOnlinePlayers().forEach(this::clearHud);
         getServer().getServicesManager().register(InspectorCommand.class, new InspectorControls(), this,
                 ServicePriority.Normal);
         getLogger().info("Inspector pack: " + packUrl + "; default enabled for blockengine.inspector (operators).");
@@ -132,9 +135,14 @@ public final class BlockEngineInspectorPlugin extends JavaPlugin implements List
         if (!started) return;
 
         Player player = event.getPlayer();
-        if (!event.enabledAddons().contains(ADDON) || event.reason() == FlareAddonsChangedEvent.Reason.RESEND) {
+        if (!event.enabledAddons().contains(ADDON) || !player.hasPermission(PERMISSION)) {
             remove(player);
+            return;
         }
+
+        if (event.reason() == FlareAddonsChangedEvent.Reason.RESEND) remove(player);
+        // Offer alongside the new Flare selection so the client can reload both packs together.
+        offerOrActivate(player);
     }
 
     @EventHandler
@@ -142,34 +150,39 @@ public final class BlockEngineInspectorPlugin extends JavaPlugin implements List
         if (!started || !ADDON.equals(event.addonId())) return;
 
         Player player = event.getPlayer();
-        if (flare.isAddonReady(player, ADDON)) offerOrActivate(player);
-        else player.postEffects().remove(HUD);
+        if (enabled(player) && flare.isAddonReady(player, ADDON)) offerOrActivate(player);
+        else clearHud(player);
     }
 
     private void offerOrActivate(Player player) {
         InspectorSession session = sessions.computeIfAbsent(player.getUniqueId(), ignored -> new InspectorSession());
-        if (session.offerId() == null) {
-            UUID id = session.offer();
-            player.addResourcePack(id, packUrl.toString(), host.hash(), "BlockEngine wand inspector", false);
-        }
+        if (session.offerId() == null) sendPack(player, session.offer());
         activate(player);
+    }
+
+    private void sendPack(Player player, UUID id) {
+        player.addResourcePack(id, packUrl.toString(), host.hash(), "BlockEngine wand inspector", false);
     }
 
     @EventHandler
     public void packStatus(PlayerResourcePackStatusEvent event) {
         Player player = event.getPlayer();
         InspectorSession session = sessions.get(player.getUniqueId());
-        if (session == null || !event.getID().equals(session.offerId())) return;
-        if (event.getStatus() == PlayerResourcePackStatusEvent.Status.ACCEPTED
-                || event.getStatus() == PlayerResourcePackStatusEvent.Status.DOWNLOADED) return;
+        UUID id = event.getID();
+        if (session == null || !session.update(id, event.getStatus())) return;
+        activate(player);
 
-        if (event.getStatus() == PlayerResourcePackStatusEvent.Status.SUCCESSFULLY_LOADED) {
-            session.loaded(event.getID());
-            activate(player);
-        } else {
-            session.failed(event.getID());
-            player.postEffects().remove(HUD);
-        }
+        int delay = session.retryDelayTicks();
+        if (delay == 0) return;
+        getLogger().info("Inspector pack reported " + event.getStatus() + " for " + player.getName()
+                + ". Retrying in " + delay + " ticks");
+        getServer().getScheduler().runTaskLater(this, () -> {
+            if (!player.isOnline() || sessions.get(player.getUniqueId()) != session || !enabled(player)) return;
+            UUID replacement = session.retry(id);
+            if (replacement == null) return;
+            sendPack(player, replacement);
+            player.removeResourcePack(id);
+        }, delay);
     }
 
     private void activate(Player player) {
@@ -178,19 +191,30 @@ public final class BlockEngineInspectorPlugin extends JavaPlugin implements List
         if (show) {
             if (!player.postEffects().values().contains(HUD)) player.postEffects().add(HUD);
         } else {
-            player.postEffects().remove(HUD);
+            clearHud(player);
         }
     }
 
     private void remove(Player player) {
-        player.postEffects().remove(HUD);
+        clearHud(player);
         InspectorSession session = sessions.remove(player.getUniqueId());
         UUID id = session == null ? null : session.clear();
         if (id != null) player.removeResourcePack(id);
     }
 
-    @EventHandler
+    private void clearHud(Player player) {
+        if (player.postEffects().values().contains(HUD)) player.postEffects().remove(HUD);
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST)
+    public void join(PlayerJoinEvent event) {
+        // Paper has restored the previous native effects and will send them after this event.
+        clearHud(event.getPlayer());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
     public void quit(PlayerQuitEvent event) {
+        clearHud(event.getPlayer());
         sessions.remove(event.getPlayer().getUniqueId());
     }
 
@@ -198,7 +222,7 @@ public final class BlockEngineInspectorPlugin extends JavaPlugin implements List
     public void onDisable() {
         getServer().getServicesManager().unregisterAll(this);
         getServer().getScheduler().cancelTasks(this);
-        if (started) for (Player player : getServer().getOnlinePlayers()) remove(player);
+        for (Player player : getServer().getOnlinePlayers()) remove(player);
         started = false;
         state = null;
         sessions.clear();
