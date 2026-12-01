@@ -17,6 +17,7 @@ import dev.auto.blockengine.entity.ManagedDisplayManager;
 import dev.auto.blockengine.integrity.BlockIntegrityManager;
 import dev.auto.blockengine.inspection.RuntimeInspectionService;
 import dev.auto.blockengine.items.ItemManager;
+import dev.auto.blockengine.placement.CheckedBlockPlacement;
 import dev.auto.blockengine.listeners.GameListener;
 import dev.auto.blockengine.registry.BlockRegistry;
 import dev.auto.blockengine.registry.DiscoverySystem;
@@ -62,6 +63,7 @@ public final class Main extends JavaPlugin implements Listener {
         BlockEngine.setManagedDisplayService(ManagedDisplayManager.getInstance());
         BlockEngine.setManagedWorldFactory(ManagedWorld::new);
         BlockEngine.setInspectionService(new RuntimeInspectionService());
+        BlockEngine.setPlacementService(new CheckedBlockPlacement());
 
         configSave(false);
         ItemManager.initialize(this);
@@ -144,6 +146,7 @@ public final class Main extends JavaPlugin implements Listener {
         BlockEngine.clearManagedDisplayService();
         BlockEngine.clearManagedWorldFactory();
         BlockEngine.clearInspectionService();
+        BlockEngine.setPlacementService(null);
         ChunkEngine.clear();
     }
 

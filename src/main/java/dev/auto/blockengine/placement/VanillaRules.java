@@ -28,8 +28,12 @@ public final class VanillaRules {
             @Nullable Player player,
             @Nullable BlockFace placedAgainst
     ) {
+        return orientedData(definition, player == null ? null : player.getFacing(), placedAgainst);
+    }
+
+    static BlockData orientedData(BlockDefinition definition, @Nullable BlockFace horizontalFacing, @Nullable BlockFace placedAgainst) {
         BlockData data = definition.apiDefinition().defaultBlock().createBlockData();
-        applyPlacement(definition.apiDefinition().placement(), data, player, placedAgainst);
+        applyPlacement(definition.apiDefinition().placement(), data, horizontalFacing, placedAgainst);
         return data;
     }
 
@@ -47,20 +51,20 @@ public final class VanillaRules {
     private static void applyPlacement(
             @NotNull Placement placement,
             @NotNull BlockData data,
-            @Nullable Player player,
+            @Nullable BlockFace horizontalFacing,
             @Nullable BlockFace placedAgainst
     ) {
         switch (placement) {
             case NONE -> {
             }
-            case HORIZONTAL_FACING -> applyHorizontalFacing(data, player);
+            case HORIZONTAL_FACING -> applyHorizontalFacing(data, horizontalFacing);
             case AXIS -> applyAxis(data, placedAgainst);
-            case DIRECTIONAL -> applyDirectional(data, player, placedAgainst);
+            case DIRECTIONAL -> applyDirectional(data, horizontalFacing, placedAgainst);
         }
     }
 
-    private static void applyHorizontalFacing(@NotNull BlockData data, @Nullable Player player) {
-        BlockFace facing = player == null ? BlockFace.NORTH : player.getFacing().getOppositeFace();
+    private static void applyHorizontalFacing(@NotNull BlockData data, @Nullable BlockFace horizontalFacing) {
+        BlockFace facing = horizontalFacing == null ? BlockFace.NORTH : horizontalFacing.getOppositeFace();
         if (data instanceof Directional directional && directional.getFaces().contains(facing)) {
             directional.setFacing(facing);
         } else if (data instanceof Rotatable rotatable) {
@@ -80,19 +84,19 @@ public final class VanillaRules {
 
     private static void applyDirectional(
             @NotNull BlockData data,
-            @Nullable Player player,
+            @Nullable BlockFace horizontalFacing,
             @Nullable BlockFace placedAgainst
     ) {
         BlockFace facing = placedAgainst == null ? BlockFace.UP : placedAgainst;
         if (data instanceof Directional directional) {
-            if (!directional.getFaces().contains(facing) && player != null) {
-                facing = player.getFacing().getOppositeFace();
+            if (!directional.getFaces().contains(facing) && horizontalFacing != null) {
+                facing = horizontalFacing.getOppositeFace();
             }
             if (directional.getFaces().contains(facing)) {
                 directional.setFacing(facing);
             }
-        } else if (data instanceof Rotatable rotatable && player != null) {
-            rotatable.setRotation(player.getFacing().getOppositeFace());
+        } else if (data instanceof Rotatable rotatable && horizontalFacing != null) {
+            rotatable.setRotation(horizontalFacing.getOppositeFace());
         }
     }
 

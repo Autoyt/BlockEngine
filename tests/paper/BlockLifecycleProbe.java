@@ -86,6 +86,7 @@ public final class BlockLifecycleProbe extends JavaPlugin implements Listener {
     private SwingAnimation swingAnimation;
     private boolean swingSentToSelf;
     private boolean denyInteract, denyPlace, denyEnginePlace, denyBreak, denyEngineBreak, suppressDrops;
+    private Runnable duringEnginePlace;
     private int checks, breakEvents, brokenEvents, swings, sequence, blockInteractions, burstTick;
 
     @Override
@@ -97,7 +98,8 @@ public final class BlockLifecycleProbe extends JavaPlugin implements Listener {
                 () -> testOrientation(BlockDefinition.Placement.HORIZONTAL_FACING, BlockOrientation.NORTH, BlockFace.UP, 14),
                 () -> testOrientation(BlockDefinition.Placement.AXIS, BlockOrientation.AXIS_X, BlockFace.EAST, 16),
                 () -> testOrientation(BlockDefinition.Placement.DIRECTIONAL, BlockOrientation.UP, BlockFace.UP, 18),
-                this::testDispenser, this::testInventoryClick, this::testCreativeWand, this::testBlockRecipe);
+                this::testDispenser, this::testInventoryClick, this::testCreativeWand, this::testCheckedConstruction,
+                this::testBlockRecipe);
 
         new BukkitRunnable() {
             int next;
@@ -481,6 +483,101 @@ public final class BlockLifecycleProbe extends JavaPlugin implements Listener {
                 "removing the contributor preserves the replacement recipe and its ingredient");
     }
 
+    private void testCheckedConstruction() {
+        var service = dev.auto.blockengine.api.BlockEngine.placement();
+        var actor = player.getBukkitEntity();
+        var online = player.level().getServer().getPlayerList().getPlayersByUUID();
+        online.put(actor.getUniqueId(), player);
+        try {
+            var definition = BlockRegistry.registerBlock(new BlockAdapter() {
+                public String name() { return "recoverable_pillar"; }
+                public boolean allowsItemRecovery() { return true; }
+                public void define(BlockDefinition.Builder builder) {
+                    builder.placement(BlockDefinition.Placement.AXIS).state("default", state -> state.textures(tex -> tex.all("test")));
+                }
+                public BlockData createDefaultData(BlockCreateContext context) { return context.createData(); }
+            }, "blockengine_test", this);
+
+            var issued = ItemManager.create(definition);
+            var horizontal = service.resolve(issued, BlockFace.EAST, BlockFace.EAST);
+            var vertical = service.resolve(issued, BlockFace.NORTH, BlockFace.DOWN);
+            check(horizontal != null && vertical != null && !horizontal.rotation().equals(vertical.rotation())
+                            && horizontal.displayItem().equals(ItemManager.display(definition, "default")),
+                    "custom placement resolves a model and frozen axis from the genuine held item");
+            check(service.resolve(new ItemStack(Material.PAPER), BlockFace.NORTH, BlockFace.UP) == null
+                            && service.resolve(ItemManager.createSudo(definition, null), BlockFace.NORTH, BlockFace.UP) == null
+                            && service.resolve(issued.withType(Material.KNOWLEDGE_BOOK), BlockFace.NORTH, BlockFace.UP) != null,
+                    "plain and placeholder paper stay out while legacy carriers resolve");
+
+            Block cell = target(22);
+            cell.setType(Material.STONE, false);
+            var before = cell.getBlockData();
+            inventory.clear();
+            inventory.setItem(9, issued.asQuantity(4));
+            check(actor.isOnline() && service.canPlace(actor, cell, horizontal, before), "loaded editable stone accepts the custom source");
+            denyPlace = true;
+            check(!service.place(actor, cell, horizontal, before, () -> true) && cell.getType() == Material.STONE,
+                    "Bukkit placement veto restores displaced stone");
+            denyPlace = false;
+            denyEnginePlace = true;
+            check(!service.place(actor, cell, horizontal, before, () -> true) && inventory.getItem(9).getAmount() == 4,
+                    "BlockEngine placement veto leaves source stock intact");
+            denyEnginePlace = false;
+            duringEnginePlace = () -> inventory.setItem(9, new ItemStack(Material.PAPER, 4));
+            check(!service.place(actor, cell, horizontal, before, () -> true) && cell.getType() == Material.STONE
+                            && inventory.getItem(9).isSimilar(new ItemStack(Material.PAPER)),
+                    "a listener swapping source stock cannot pay with an ordinary lookalike carrier");
+            duringEnginePlace = null;
+            inventory.setItem(9, issued.asQuantity(4));
+            check(service.place(actor, cell, horizontal, before, () -> true) && placed(cell) && inventory.getItem(9).getAmount() == 3,
+                    "checked custom placement consumes exactly one matching item from storage");
+
+            var old = service.recoverable(cell);
+            check(old != null && old.isCurrent(cell) && old.returnItem().isSimilar(issued) && old.rotation().equals(horizontal.rotation()),
+                    "stateless opt-in block returns an exact recovery token");
+            var stored = ChunkEngine.getBlock(new BlockLocationKey(world.getUID(), cell.getX(), cell.getY(), cell.getZ())).storedBlock();
+            stored.data().integer("contents", 1);
+            check(service.recoverable(cell) == null && !old.isCurrent(cell), "payload-bearing records are protected even after a recovery quote");
+            stored.data().intData().remove("contents");
+            denyEngineBreak = true;
+            check(!service.exchange(actor, cell, old, vertical, () -> true) && old.isCurrent(cell),
+                    "custom break veto preserves the exact original record");
+            denyEngineBreak = false;
+            check(service.exchange(actor, cell, old, vertical, () -> true) && !old.isCurrent(cell) && inventory.getItem(9).getAmount() == 2,
+                    "custom-to-custom exchange pays once and invalidates its old token");
+            var replaced = service.recoverable(cell);
+            var stone = new ItemStack(Material.STONE, 2);
+            inventory.setItem(10, stone);
+            check(!service.exchange(actor, cell, replaced, stone, before, () -> false) && replaced.isCurrent(cell),
+                    "operation cancellation leaves the newer custom record intact");
+            denyBreak = true;
+            check(!service.exchange(actor, cell, replaced, stone, before, () -> true) && inventory.getItem(10).getAmount() == 2,
+                    "Bukkit break veto leaves the custom block and vanilla stock intact");
+            denyBreak = false;
+            check(service.exchange(actor, cell, replaced, stone, before, () -> true) && cell.getType() == Material.STONE
+                            && inventory.getItem(10).getAmount() == 1 && service.recoverable(cell) == null,
+                    "custom-to-vanilla exchange removes the record and debits exactly one ordinary item");
+
+            var oak = new ItemStack(Material.OAK_LOG);
+            inventory.setItem(11, oak);
+            var oakData = (org.bukkit.block.data.Orientable) Material.OAK_LOG.createBlockData();
+            oakData.setAxis(org.bukkit.Axis.X);
+            check(service.place(actor, cell, oak, oakData, before, BlockFace.EAST, () -> true)
+                            && cell.getBlockData().equals(oakData) && inventory.getItem(11) == null,
+                    "checked vanilla construction retains the exact supplied axis");
+            cell.setType(Material.DIAMOND_ORE, false);
+            check(!service.canPlace(actor, cell, horizontal, cell.getBlockData()), "checked construction refuses ore destinations");
+            var door = (org.bukkit.block.data.type.Door) Material.OAK_DOOR.createBlockData();
+            door.setOpen(true);
+            cell.setBlockData(door, false);
+            check(!service.canPlace(actor, cell, horizontal, door), "one-cell replacement cannot claim one half of a door");
+        } finally {
+            denyPlace = denyBreak = denyEnginePlace = denyEngineBreak = false;
+            duringEnginePlace = null;
+            online.remove(actor.getUniqueId(), player);
+        }
+    }
+
     private Block target(int x) {
         Block base = world.getBlockAt(x, 120, 4);
         base.setType(Material.STONE, false);
@@ -554,6 +651,7 @@ public final class BlockLifecycleProbe extends JavaPlugin implements Listener {
     @EventHandler
     public void onEnginePlace(BlockEngineBlockPlaceEvent event) {
         if (denyEnginePlace) event.setCancelled(true);
+        if (duringEnginePlace != null) duringEnginePlace.run();
     }
 
     @EventHandler

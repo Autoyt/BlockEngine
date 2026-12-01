@@ -2,6 +2,7 @@ package dev.auto.blockengine.api;
 
 import dev.auto.blockengine.api.display.ManagedDisplayService;
 import dev.auto.blockengine.api.inspection.BlockInspectionService;
+import dev.auto.blockengine.api.placement.BlockPlacementService;
 import dev.auto.blockengine.api.world.BlockEngineManagedWorld;
 import org.bukkit.World;
 import org.jetbrains.annotations.NotNull;
@@ -22,6 +23,18 @@ public final class BlockEngine {
     private static @Nullable ManagedDisplayService managedDisplayService;
     private static @Nullable Function<World, BlockEngineManagedWorld> managedWorldFactory;
     private static @Nullable BlockInspectionService inspectionService;
+    private static @Nullable BlockPlacementService placementService;
+
+    /** The server-thread service for checked custom item placement and exchange. */
+    public static @NotNull BlockPlacementService placement() {
+        if (placementService == null) throw new IllegalStateException("BlockEngine placement service is unavailable");
+        return placementService;
+    }
+
+    /** Installs the runtime service on enable or releases it on disable. */
+    public static void setPlacementService(@Nullable BlockPlacementService service) {
+        placementService = service;
+    }
 
     private BlockEngine() {
     }

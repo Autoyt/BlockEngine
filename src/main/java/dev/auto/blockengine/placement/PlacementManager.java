@@ -68,7 +68,7 @@ public final class PlacementManager {
         return place(block, definition, player, placedAgainst, stateId, () -> true, orientation);
     }
 
-    private boolean place(
+    boolean place(
             @NotNull Block block, @NotNull BlockDefinition definition, @Nullable Player player,
             @Nullable BlockFace placedAgainst, @Nullable String stateId,
             @NotNull BooleanSupplier beforeReplace, @NotNull BlockOrientation orientation
@@ -145,10 +145,27 @@ public final class PlacementManager {
         if (previous != null) {
             ManagedDisplayManager.getInstance().removeBlockAttached(location);
         }
-        chunkData.setBlock(prepared);
-        block.setType(Main.getBackingBlock(), false);
-        ChunkEngine.changed(block);
+        try {
+            chunkData.setBlock(prepared);
+            block.setType(Main.getBackingBlock(), false);
+            ChunkEngine.changed(block);
+        } catch (RuntimeException failure) {
+            if (previous == null) chunkData.removeBlock(prepared.localX(), prepared.y(), prepared.localZ());
+            else chunkData.setBlock(previous.storedBlock());
+            block.setBlockData(originalBlockData, false);
+            throw failure;
+        }
 
+        try {
+            notifyPlacement(block, definition, player, placedAgainst, previous, data, prepared, location);
+        } catch (RuntimeException failure) {
+            Main.getInstance().getLogger().log(Level.WARNING, "Post-placement notification failed for " + definition.id(), failure);
+        }
+        return true;
+    }
+
+    private void notifyPlacement(Block block, BlockDefinition definition, Player player, BlockFace placedAgainst,
+                                 RuntimeBlockView previous, BlockData data, ChunkEngine.StoredBlock prepared, BlockLocationKey location) {
         sound(block, definition, data.stateId());
         RuntimeBlockView placed = ChunkEngine.getBlock(location);
         BlockContext context = new BlockContext(definition.adapter(), data, block, player);
@@ -177,7 +194,6 @@ public final class PlacementManager {
                 data.blockId(),
                 data.stateId()
         );
-        return true;
     }
 
     private void sound(@NotNull Block block, @NotNull BlockDefinition definition, @NotNull String stateId) {

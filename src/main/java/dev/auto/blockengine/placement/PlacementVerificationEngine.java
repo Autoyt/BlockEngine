@@ -90,7 +90,7 @@ public final class PlacementVerificationEngine {
         }
     }
 
-    private static boolean occupied(@NotNull Block target, @Nullable Player player) {
+    static boolean occupied(@NotNull Block target, @Nullable Player player) {
         BoundingBox blockBox = new BoundingBox(
                 target.getX(),
                 target.getY(),

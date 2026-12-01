@@ -4,6 +4,7 @@ import com.github.retrooper.packetevents.PacketEvents;
 import com.github.retrooper.packetevents.util.Vector3i;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerBlockBreakAnimation;
 import dev.auto.blockengine.Main;
+import dev.auto.blockengine.api.BlockEngine;
 import dev.auto.blockengine.api.event.BlockEngineBlockBreakEvent;
 import dev.auto.blockengine.api.event.BlockEngineBlockBrokenEvent;
 import dev.auto.blockengine.api.event.BlockEngineBlockRemovedEvent;
@@ -50,6 +51,7 @@ import org.bukkit.block.BlockFace;
 import org.bukkit.block.BlockState;
 import org.bukkit.block.Dispenser;
 import org.bukkit.block.data.Directional;
+import org.bukkit.block.data.BlockData;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.ExperienceOrb;
@@ -93,6 +95,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
 import java.util.logging.Level;
 
 public class GameListener implements Listener {
@@ -245,6 +248,8 @@ public class GameListener implements Listener {
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onBreak(BlockBreakEvent event) {
+        // A checked exchange owns the eventual debit and mutation after all listeners have voted.
+        if (BlockEngine.placement().isReplacing(event)) return;
         if (ItemManager.wand(event.getPlayer().getInventory().getItemInMainHand())) {
             event.setCancelled(true);
             return;
@@ -935,17 +940,20 @@ public class GameListener implements Listener {
         if (!target.isReplaceable() && !target.isLiquid()) {
             return false;
         }
+        return bukkitAllowsPlacement(target, clicked, item, player, hand, Main.getBackingBlock().createBlockData(),
+                () -> block(target) == null);
+    }
+
+    public static boolean bukkitAllowsPlacement(Block target, Block clicked, ItemStack item, Player player,
+                                               EquipmentSlot hand, BlockData preview, BooleanSupplier restorePreview) {
         BlockState replaced = target.getState();
-        target.setType(Main.getBackingBlock(), false);
-        if (target.getType() != Main.getBackingBlock()) {
-            return false;
-        }
+        boolean staged = !preview.equals(replaced.getBlockData());
+        if (staged) target.setBlockData(preview, false);
         try {
             PlayerPlacementCheck check = new PlayerPlacementCheck(target, replaced, clicked, item, player, hand);
-            return check.callEvent() && check.canBuild() && target.getType() == Main.getBackingBlock()
-                    && block(target) == null;
+            return check.callEvent() && check.canBuild() && preview.equals(target.getBlockData()) && restorePreview.getAsBoolean();
         } finally {
-            if (target.getType() == Main.getBackingBlock() && block(target) == null) {
+            if (staged && preview.equals(target.getBlockData()) && restorePreview.getAsBoolean()) {
                 replaced.update(true, false);
             }
         }

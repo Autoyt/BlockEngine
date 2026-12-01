@@ -39,6 +39,15 @@ public interface BlockAdapter {
     void define(@NotNull BlockDefinition.Builder builder);
 
     /**
+     * Opts a stateless building block into checked exchanges that return its original state item.
+     * Enable only when the item fully represents the block and removal needs no adapter-specific
+     * disposal. The engine additionally refuses records with payload, instance data or attachments.
+     */
+    default boolean allowsItemRecovery() {
+        return false;
+    }
+
+    /**
      * Called on the server thread after this block is added to the registry.
      *
      * <p>The supplied stack is the same default-state item BlockEngine gives to players.
